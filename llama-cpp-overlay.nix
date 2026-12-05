@@ -19,6 +19,19 @@
     else (inputs.llama-cpp.overlays.default final prev).llamaPackages;
 
   useUnslothInkling2 = config.unslothInkling2 or false;
+  useB13014Patches =
+    !useUnslothInkling2
+    && !(config ? llamaCppSrc && config.llamaCppSrc != null)
+    && (config.llamaCppTag or "b13014") == "b13014";
+
+  b13014Patches = [
+    ./patches/b13014/pr33058-looped-layer-split.patch
+    ./patches/b13014/pr33682-cuda-sparse-fa-q8.patch
+    ./patches/b13014/pr33707-cuda-qwen4-hc-post-fusion.patch
+    ./patches/b13014/pr33767-mtp-no-pipeline-parallel.patch
+    ./patches/b13014/pr33760-server-reasoning-effort-off.patch
+    ./patches/b13014/furnace-lazy-prefetch.patch
+  ];
 
   # 1. Source and Version Overrides
   llamaCppSrc =
@@ -41,6 +54,7 @@
 
   llamaCppPatches =
     (lib.optional useUnslothInkling2 ./patches/unsloth-b12631-inkling2-speed.patch)
+    ++ (lib.optionals useB13014Patches b13014Patches)
     ++ (config.llamaCppPatches or []);
 
   # Newer upstream package.nix builds its own UI from finalAttrs.webui, and that
@@ -134,7 +148,7 @@
 
     src = uiSrc;
 
-    npmDepsHash = if config ? npmDepsHash && config.npmDepsHash != null then config.npmDepsHash else "sha256-3kJJJGgPvtoRozjjvXJ97ljxzt0tshwi88UUd1D3VsI=";
+    npmDepsHash = if config ? npmDepsHash && config.npmDepsHash != null then config.npmDepsHash else "sha256-ogXf1Ay3TnCLbkMcXVHdZhxL3PzJdlMT+RyXpcy/Qrw=";
 
     npmBuildScript = "build";
 

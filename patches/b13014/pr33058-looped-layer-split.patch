@@ -1,0 +1,157 @@
+diff --git a/common/fit.cpp b/common/fit.cpp
+index 7ab89cc092e5..7a4771e3e4cf 100644
+--- a/common/fit.cpp
++++ b/common/fit.cpp
+@@ -149,7 +149,7 @@ static std::vector<llama_device_memory_data> common_get_device_memory_data_impl(
+         devs.push_back(llama_model_get_device(model, i));
+     }
+ 
+-    hp_ngl         = llama_model_n_layer(model);
++    hp_ngl         = llama_model_n_layer_offload(model) - llama_model_n_layer_nextn(model);
+     if (mparams->load_mtp) {
+         hp_ngl    += llama_model_n_layer_nextn(model);
+     }
+diff --git a/src/llama-context.cpp b/src/llama-context.cpp
+index 89465d0cee91..ed79dfa082d1 100644
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -583,7 +583,7 @@ llama_context::llama_context(
+         // enabling pipeline parallelism in the scheduler increases memory usage, so it is only done when necessary
+         bool pipeline_parallel =
+             model.n_devices() > 1 &&
+-            model.n_gpu_layers() > model.hparams.n_layer_all &&
++            model.n_gpu_layers() > (uint32_t) model.n_layer_offload() &&
+             model.split_mode() == LLAMA_SPLIT_MODE_LAYER &&
+             cparams.offload_kqv &&
+             !model.has_tensor_overrides() &&
+@@ -3235,7 +3235,7 @@ llm_graph_cb llama_context::graph_get_cb() const {
+         // - norm may be automatically assigned to the backend of the previous layer, increasing data transfer between backends
+         // - force the last op of the layer on the specified backend to avoid running it on the backend of the next layer due to scheduling
+         // FIXME: fix in ggml_backend_sched
+-        const bool full_offload = model.n_gpu_layers() > model.hparams.n_layer_all;
++        const bool full_offload = model.n_gpu_layers() > (uint32_t) model.n_layer_offload();
+         if (ubatch.n_tokens < 32 || full_offload) {
+             if (il != -1 && (strcmp(name, "norm") == 0 || strcmp(name, "l_last") == 0)) {
+                 const auto & dev_layer = model.dev_layer(il);
+diff --git a/src/llama-ext.h b/src/llama-ext.h
+index a77b2f40948a..2cdb721b27b1 100644
+--- a/src/llama-ext.h
++++ b/src/llama-ext.h
+@@ -35,6 +35,10 @@ LLAMA_API bool llama_arch_supports_mixed_batch(llm_arch arch);
+ // FIXME temporary function for better error messages
+ LLAMA_API bool llama_arch_supports_save(llm_arch arch);
+ 
++// number of layers that hold weights, the unit of n_gpu_layers and tensor_split
++// smaller than llama_model_n_layer() for looped architectures whose extra cache slots alias other layers
++LLAMA_API int32_t llama_model_n_layer_offload(const struct llama_model * model);
++
+ // Reserve a new compute graph. It is valid until the next call to llama_graph_reserve.
+ LLAMA_API struct ggml_cgraph * llama_graph_reserve(
+         struct llama_context * ctx,
+diff --git a/src/llama-model.cpp b/src/llama-model.cpp
+index 74abd222de58..d8a17fb80e1d 100644
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -1899,15 +1899,20 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+         splits[i] = split_sum != 0.0f ? splits[i] / split_sum : float(i + 1) / n_devices();
+     }
+ 
+-    const int i_gpu_start = std::max(n_layer_all + 1 - n_gpu_layers, 0);
+-    const int act_gpu_layers = devices.empty() ? 0 : std::min(n_gpu_layers, n_layer_all + 1);
++    // the splits are over the layers that hold weights, a cache slot that aliases another layer (looped
++    // architectures) goes to the device of that layer so that its KV stays next to the weights it uses
++    const int n_layer_off = n_layer_offload();
++
++    const int i_gpu_start = std::max(n_layer_off + 1 - n_gpu_layers, 0);
++    const int act_gpu_layers = devices.empty() ? 0 : std::min(n_gpu_layers, n_layer_off + 1);
+     auto get_layer_buft_list = [&](int il) -> llama_model::impl::layer_dev {
+         const bool is_swa = il < n_layer_all && hparams.is_swa(il);
+-        if (il < i_gpu_start || (il - i_gpu_start) >= act_gpu_layers) {
++        const int ip = il < n_layer_all ? layer_phys(il) : n_layer_off;
++        if (ip < i_gpu_start || (ip - i_gpu_start) >= act_gpu_layers) {
+             LLAMA_LOG_DEBUG("load_tensors: layer %3d assigned to device %s, is_swa = %d\n", il, ggml_backend_dev_name(cpu_dev), is_swa);
+             return {cpu_dev, &pimpl->cpu_buft_list};
+         }
+-        const int layer_gpu = std::upper_bound(splits.begin(), splits.begin() + n_devices(), float(il - i_gpu_start)/act_gpu_layers) - splits.begin();
++        const int layer_gpu = std::upper_bound(splits.begin(), splits.begin() + n_devices(), float(ip - i_gpu_start)/act_gpu_layers) - splits.begin();
+         auto * dev = devices.at(layer_gpu).dev;
+         LLAMA_LOG_DEBUG("load_tensors: layer %3d assigned to device %s, is_swa = %d\n", il, ggml_backend_dev_name(dev), is_swa);
+         return {dev, &pimpl->gpu_buft_list.at(dev)};
+@@ -2277,7 +2282,7 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+     }
+ 
+     if (llama_supports_gpu_offload()) {
+-        const int n_gpu = std::min(n_gpu_layers, n_layer_all);
++        const int n_gpu = std::min(n_gpu_layers, n_layer_off);
+ 
+         int n_repeating = n_gpu;
+         if (n_repeating > 0) {
+@@ -2286,8 +2291,8 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+         }
+         LLAMA_LOG_INFO("%s: offloading %d repeating layers to GPU\n", __func__, n_repeating);
+ 
+-        const int max_backend_supported_layers = n_layer_all + 1;
+-        const int max_offloadable_layers       = n_layer_all + 1;
++        const int max_backend_supported_layers = n_layer_off + 1;
++        const int max_offloadable_layers       = n_layer_off + 1;
+ 
+         LLAMA_LOG_INFO("%s: offloaded %d/%d layers to GPU\n", __func__, std::min(n_gpu_layers, max_offloadable_layers), max_backend_supported_layers);
+     }
+@@ -2713,6 +2718,14 @@ const float * llama_model::tensor_split() const {
+     return params.tensor_split;
+ }
+ 
++int llama_model::n_layer_offload() const {
++    int n = 0;
++    for (int il = 0; il < (int) hparams.n_layer_all; ++il) {
++        n = std::max(n, layer_phys(il) + 1);
++    }
++    return n;
++}
++
+ uint32_t llama_model::n_gpu_layers() const {
+     // note: plus 1 for the "output" layer
+     return params.n_gpu_layers >= 0 ? params.n_gpu_layers : hparams.n_layer_all + 1;
+@@ -3799,6 +3812,10 @@ int32_t llama_model_n_layer(const llama_model * model) {
+     return model->hparams.n_layer();
+ }
+ 
++int32_t llama_model_n_layer_offload(const llama_model * model) {
++    return model->n_layer_offload();
++}
++
+ int32_t llama_model_n_layer_nextn(const llama_model * model) {
+     return model->hparams.n_layer_nextn;
+ }
+diff --git a/src/llama-model.h b/src/llama-model.h
+index e0273d7d106b..171abcaeff13 100644
+--- a/src/llama-model.h
++++ b/src/llama-model.h
+@@ -1089,6 +1089,14 @@ struct llama_model {
+     // apply Hadamard transform to the lightning indexer keys
+     virtual bool lid_k_hdmd() const { return false; }
+ 
++    // the layer whose weights cache slot il uses
++    // looped architectures run some layers more than once and give each later pass its own cache slot
++    virtual int layer_phys(int il) const { return il; }
++
++    // number of layers that hold weights, the unit of n_gpu_layers and tensor_split
++    // cache slots that alias another layer follow the device of that layer
++    int n_layer_offload() const;
++
+     ggml_cgraph * build_graph(const llm_graph_params & params) const;
+ 
+     virtual void load_stats  (llama_model_loader & ml) = 0;
+diff --git a/src/models/models.h b/src/models/models.h
+index d61469120f42..d92e19ff3383 100644
+--- a/src/models/models.h
++++ b/src/models/models.h
+@@ -2598,7 +2598,7 @@ struct llama_model_inkling2_loop : public llama_model_inkling2 {
+     void post_arch_tensors(llama_model_loader & ml) override;
+ 
+     int n_layer_phys() const override { return n_phys; }
+-    int layer_phys(int il) const;
++    int layer_phys(int il) const override;
+ 
+     int      n_phys     = 0;
+     uint32_t core_start = 0;
