@@ -4,7 +4,7 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     llama-cpp = {
-      url = "github:ggml-org/llama.cpp/b13014";
+      url = "github:ggml-org/llama.cpp/b13119";
       inputs.nixpkgs.follows = "nixpkgs";
     };
   };
@@ -112,13 +112,13 @@
 
             llamaCppTag = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
-              default = "b13014";
+              default = "b13119";
               description = "Overridden Git tag/revision of llama.cpp to compile.";
             };
 
             llamaCppHash = lib.mkOption {
               type = lib.types.nullOr lib.types.str;
-              default = "sha256-0CQF09I9hfv7fhNHFltrsxcBvaaa9EjYp/Gn3YjVYJE=";
+              default = "sha256-JgJ4Wyv0vdyEN1gBxYElWdLad51+TsvS7GIVh0IIb9g=";
               description = "Nix SHA256 hash for the overridden llamaCppTag.";
             };
 
