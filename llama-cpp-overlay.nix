@@ -29,6 +29,7 @@
     ./patches/b13119/pr33767-mtp-no-pipeline-parallel.patch
     ./patches/b13119/pr33760-server-reasoning-effort-off.patch
     ./patches/b13119/furnace-lazy-prefetch.patch
+    ./patches/b13119/pr544-qwen4-dflash2-taps.patch
   ];
 
   # 1. Source and Version Overrides
