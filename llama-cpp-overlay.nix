@@ -19,17 +19,17 @@
     else (inputs.llama-cpp.overlays.default final prev).llamaPackages;
 
   useUnslothInkling2 = config.unslothInkling2 or false;
-  useB13119Patches =
+  useB13327Patches =
     !useUnslothInkling2
     && !(config ? llamaCppSrc && config.llamaCppSrc != null)
-    && (config.llamaCppTag or "b13119") == "b13119";
+    && (config.llamaCppTag or "b13327") == "b13327";
 
-  b13119Patches = [
-    ./patches/b13119/pr33058-looped-layer-split.patch
-    ./patches/b13119/pr33767-mtp-no-pipeline-parallel.patch
-    ./patches/b13119/pr33760-server-reasoning-effort-off.patch
-    ./patches/b13119/furnace-lazy-prefetch.patch
-    ./patches/b13119/pr544-qwen4-dflash2-taps.patch
+  b13327Patches = [
+    ./patches/b13327/pr33058-looped-layer-split.patch
+    ./patches/b13327/pr33767-mtp-no-pipeline-parallel.patch
+    ./patches/b13327/pr33760-server-reasoning-effort-off.patch
+    ./patches/b13327/furnace-lazy-prefetch.patch
+    ./patches/b13327/pr544-qwen4-dflash2-taps.patch
   ];
 
   # 1. Source and Version Overrides
@@ -53,7 +53,7 @@
 
   llamaCppPatches =
     (lib.optional useUnslothInkling2 ./patches/unsloth-b12631-inkling2-speed.patch)
-    ++ (lib.optionals useB13119Patches b13119Patches)
+    ++ (lib.optionals useB13327Patches b13327Patches)
     ++ (config.llamaCppPatches or []);
 
   # Newer upstream package.nix builds its own UI from finalAttrs.webui, and that

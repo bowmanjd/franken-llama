@@ -6,10 +6,10 @@ diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
  #include <algorithm>
  #include <cinttypes>
 +#include <cstdlib>
+ #include <cstring>
  
  // bad metadata must be catchable: GGML_ASSERT aborts the whole process
- static void qwen4exp_require_nonzero(const llama_model_loader & ml, llm_kv kid, uint32_t value) {
-@@ -341,6 +342,16 @@ std::unique_ptr<llm_graph_context> llama_model_qwen4exp::build_arch_graph(const
+@@ -345,6 +346,16 @@
      return std::make_unique<graph>(params);
  }
  
@@ -26,7 +26,7 @@ diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
  // DFlash drafters read the layer inputs as [n_embd, T] rows, so collapse the streams
  static ggml_tensor * hc_stream_mean(ggml_context * ctx, ggml_tensor * x) {
      const int64_t n_embd = x->ne[0];
-@@ -504,8 +515,11 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
+@@ -511,8 +522,11 @@
      // make sure hc_init is in the same graph split as the first layer (-sm tensor)
      ggml_build_forward_expand(gf, res_hc);
  
@@ -39,7 +39,7 @@ diff --git a/src/models/qwen4exp.cpp b/src/models/qwen4exp.cpp
              res->t_layer_inp[il] = hc_stream_mean(ctx0, res_hc);
              cb(res->t_layer_inp[il], "layer_inp", il);
              ggml_build_forward_expand(gf, res->t_layer_inp[il]);
-@@ -524,6 +538,10 @@ llama_model_qwen4exp::graph::graph(const llm_graph_params & params) :
+@@ -531,6 +545,10 @@
                  il);
          ggml_tensor * cur = attn_mix.cur;
  
