@@ -26,16 +26,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1797313490,
-        "narHash": "sha256-AT2vEODAUIAtB/hwfWJWxtVhseakUQUGGUDFzc8YOG4=",
+        "lastModified": 1797514759,
+        "narHash": "sha256-KOlk51DCF6CviScJAo2WELMVSXSQ84Atc68xJu6LXuY=",
         "owner": "ggml-org",
         "repo": "llama.cpp",
-        "rev": "f8b8b0d8b33da7f55ac585572a6a87d4c40fedad",
+        "rev": "0c93da0d76cbbb62489684e048407cfeff73bd31",
         "type": "github"
       },
       "original": {
         "owner": "ggml-org",
-        "ref": "b13327",
+        "ref": "b13435",
         "repo": "llama.cpp",
         "type": "github"
       }
