@@ -29,6 +29,7 @@
     ./patches/b13517/pr33767-mtp-no-pipeline-parallel.patch
     ./patches/b13517/pr33760-server-reasoning-effort-off.patch
     ./patches/b13517/furnace-lazy-prefetch.patch
+    ./patches/b13517/pr35191-glimmer-thinking-off.patch
   ];
 
   # 1. Source and Version Overrides
